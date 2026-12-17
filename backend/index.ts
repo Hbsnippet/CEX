@@ -1,6 +1,6 @@
 import express from 'express';
 import { createClient } from 'redis';
-import { untilWeGotBack, queue_id } from './poller_queue';
+import { queue_id, untilWeGotBack } from './poller_queue';
 
 const app = express();
 app.use(express.json());
@@ -22,6 +22,7 @@ app.post('/order', async (req, res) => {
   }
 
   const identifier = Math.random().toString(36).substring(2, 15);
+  const pipe = untilWeGotBack(identifier);
 
   await redis.lPush(
     'incoming-orders',
@@ -34,10 +35,10 @@ app.post('/order', async (req, res) => {
       price,
       identifier,
       queue_id,
-    })
+    }),
   );
 
-  const returnedData = await untilWeGotBack(identifier);
+  const returnedData = await pipe;
 
   res.json({ status: 'queued', filledQty: returnedData.filledQty });
 });
