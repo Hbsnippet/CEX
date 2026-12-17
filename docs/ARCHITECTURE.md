@@ -59,9 +59,9 @@ sequenceDiagram
 
 ## Known bugs / risks (file:line)
 
-1. **Hang on rejected orders**: `engine/index.ts:153,163,171` `continue` without replying, so `backend/index.ts:40` awaits forever.
+1. **Hang on rejected orders**: `engine/index.ts:154,164,171` `continue` without replying, so `backend/index.ts:40` awaits forever.
 2. **MARKET BUY corrupts balance**: `engine/index.ts:161` `price! * qty` is `NaN` when price is undefined; `available < NaN` is false so the check passes and balances become NaN. Backend allows it (`index.ts:20`).
-3. **Price-improvement funds stay locked**: BUY locks at limit price (`:161`) but fills at resting price (`:225,:234`); the difference is never released.
+3. **Price-improvement funds stay locked**: BUY locks at limit price (`:161`) but fills at resting price (`:222,:234`); the difference is never released.
 4. **Wrong refund for market remainder**: `:271` needs `price`; for MARKET BUY it falls to the stock branch (`:275`).
 5. **Resting orders never change status**: `:232` updates `filledQty` only, never `FILLED`/`PARTIAL`.
 6. **Reply registration race**: `backend/index.ts:26` pushes before `:40` registers the resolver; a fast reply could be dropped.
@@ -75,3 +75,10 @@ sequenceDiagram
 14. **Missing**: `DELETE /order` never responds (`index.ts:53`), `/fills`, `/stocks` stubs; Prisma schema lacks `symbol`/`type`, and `password @unique` is wrong.
 15. **Perf**: `ORDERS.find` per fill is O(n) (`engine/index.ts:231`).
 16. Convention drift: `CLAUDE.md` says use Bun.serve/Bun.redis, code uses express/redis.
+17. **Seed balances don't match seed orders**: user 2 has 200 AXIS resting on the book (`engine/index.ts:110,126`) but only 20 AXIS locked (`:80`); fills drive `seller.AXIS.locked` negative (`:244`). User 1 has 5000 INR locked with no order (`:75`).
+18. **Asymmetric settlement**: `engine/index.ts:242` credits the seller only if `seller[symbol]` exists, but the buyer is always debited/credited (`:237-239`); money can vanish. Settlement should be all-or-nothing and conserve totals.
+19. **Poller dies silently**: `backend/poller_queue.ts:14` `brPop` rejection (Redis restart) is unhandled; the loop stops and every later request hangs.
+20. **Weak correlation id**: `backend/index.ts:24` and `poller_queue.ts:3` use `Math.random()`; use `crypto.randomUUID()`.
+21. **Repo hygiene**: commit `a7b13bd` committed root `node_modules/` (no root `.gitignore`); root `package.json` duplicates the `redis` dep.
+22. **MARKET BUY with a price overspends**: the price cap is only enforced for LIMIT (`engine/index.ts:202`), but the lock uses `price * qty` (`:161`). A MARKET BUY with `price: 1, qty: 100` locks 100 INR, then fills at 1500 and subtracts 150,000 from `INR.locked` (`:237`), so it goes negative. The user gets stock they never paid for.
+23. **Misleading reply**: the backend answers `status: 'queued'` (`backend/index.ts:42`) after the order has already been matched, and drops `orderId`, so the client cannot cancel or look up its order.
