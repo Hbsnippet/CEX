@@ -40,7 +40,16 @@ app.post('/order', async (req, res) => {
 
   const returnedData = await pipe;
 
-  res.json({ status: 'queued', filledQty: returnedData.filledQty });
+  if (returnedData.status === 'REJECTED') {
+    return res.status(400).json({ status: 'rejected', reason: returnedData.reason });
+  }
+
+  res.json({
+    status: returnedData.status,
+    filledQty: returnedData.filledQty,
+    orderId: returnedData.orderId,
+    fills: returnedData.fills,
+  });
 });
 
 // body: OrderRequestInput

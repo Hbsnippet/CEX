@@ -6,6 +6,17 @@ await redis.connect();
 const PublisherClient = createClient({ url: 'redis://localhost:6379' });
 await PublisherClient.connect();
 
+async function reply(raw: any, payload: object) {
+  await PublisherClient.lPush(
+    'response-queue' + raw.queue_id,
+    JSON.stringify({
+      identifier: raw.identifier,
+      queue_id: raw.queue_id,
+      ...payload,
+    }),
+  );
+}
+
 console.log('Engine listening...');
 
 type StockSymbol = 'AXIS' | 'HDFC' | 'TATA';
@@ -160,6 +171,7 @@ while (true) {
   if (side === 'BUY') {
     const required = price! * qty;
     if (bal.INR.available < required) {
+      await reply(raw, { status: 'REJECTED', reason: 'INSUFFICIENT_INR' });
       console.log('Insufficient INR');
       continue;
     }
@@ -167,6 +179,7 @@ while (true) {
     bal.INR.locked += required;
   } else {
     if (!bal[symbol] || bal[symbol]!.available < qty) {
+      await reply(raw, { status: 'REJECTED', reason: 'INSUFFICIENT_STOCK' });
       console.log('Insufficient stock');
       continue;
     }
@@ -191,8 +204,7 @@ while (true) {
   let remainingQty = qty;
   const fills: Fill[] = [];
 
-  const opposite =
-    side === 'BUY' ? ORDERBOOK[symbol].asks : ORDERBOOK[symbol].bids;
+  const opposite = side === 'BUY' ? ORDERBOOK[symbol].asks : ORDERBOOK[symbol].bids;
   const prices = Object.keys(opposite)
     .map(Number)
     .sort((a, b) => (side === 'BUY' ? a - b : b - a));
@@ -263,8 +275,7 @@ while (true) {
 
   // LEFTOVER
   if (remainingQty > 0 && type === 'LIMIT' && price !== undefined) {
-    const mySide =
-      side === 'BUY' ? ORDERBOOK[symbol].bids : ORDERBOOK[symbol].asks;
+    const mySide = side === 'BUY' ? ORDERBOOK[symbol].bids : ORDERBOOK[symbol].asks;
     if (!mySide[price]) mySide[price] = [];
     mySide[price].push({ orderId: order.id, userId, qty: remainingQty });
   } else if (remainingQty > 0) {
@@ -291,7 +302,7 @@ while (true) {
       filledQty: order.filledQty,
       status: order.status,
       fills,
-    })
+    }),
   );
 
   console.log('Processed', {
